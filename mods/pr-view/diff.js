@@ -25,3 +25,14 @@ export function changedFiles(nameStatus, numstat) {
   }
   return files;
 }
+
+// The panel fetches without a click, so a planted .git/config must not choose what runs.
+// Takes `git config --list --show-scope -z`; the person's own global settings are trusted.
+export function runsPrograms(config) {
+  const fields = config.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    if (fields[i] !== "local" && fields[i] !== "worktree") continue;
+    if (/^(core\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\.(.*\.)?helper|remote\..*\.(uploadpack|vcs)|protocol\..*)$/is.test(fields[i + 1].split("\n")[0])) return true;
+  }
+  return false;
+}

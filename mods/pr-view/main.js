@@ -2,7 +2,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, layout, theme, settings, window, props } from "herdr";
-import { baseRemote, changedFiles } from "./diff.js";
+import { baseRemote, changedFiles, runsPrograms } from "./diff.js";
 
 const HEAD_MS = 5000, PR_MS = 60000, MAX_FILES = 1000, CACHED = 30;
 // What a space's folder shows, kept while another one is on screen.
@@ -15,7 +15,7 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
 const key = () => JSON.stringify(location());
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
+const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
 const wideGlyph = /[\p{Ideographic}\p{Emoji_Presentation}\p{Extended_Pictographic}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]/gu;
 
 // Keep room for spacing marks and give wide glyphs at least two columns.
@@ -156,14 +156,15 @@ export default class PrView extends View {
       if (!remote) throw new Error(`No git remote points to the base repo of PR #${pr.number}`);
       const base = `refs/remotes/${remote}/${pr.baseRefName}`;
       stale = false;
-      try { await git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `+refs/heads/${pr.baseRefName}:${base}`], 60000); }
-      catch { stale = true; }
+      if (runsPrograms(await git(["config", "--list", "--show-scope", "-z"]))) stale = "This repository's git config can run programs, so the base was not fetched";
+      else try { await git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", remote, `+refs/heads/${pr.baseRefName}:${base}`], 60000); }
+      catch { stale = `Could not fetch ${pr.baseRefName}: comparing with the last fetched copy`; }
       // Same as GitHub's "Files changed": from where the branch left the base.
       from = (await git(["merge-base", base, sha])).trim();
-      const range = ["--no-renames", "-z", from, sha, "--"];
+      const range = ["--no-renames", "--no-ext-diff", "--no-textconv", "-z", from, sha, "--"];
       files = changedFiles(await git(["diff", "--name-status", ...range]), await git(["diff", "--numstat", ...range]));
     }
-    let warning = stale ? `Could not fetch ${pr.baseRefName}: comparing with the last fetched copy` : pr.headRefOid !== sha ? "Local commits differ from the pushed PR" : null;
+    let warning = stale ? stale : pr.headRefOid !== sha ? "Local commits differ from the pushed PR" : null;
     const marks = this.marks;
     let viewed = null;
     try { viewed = await this.loadViewed(pr, root, on); }

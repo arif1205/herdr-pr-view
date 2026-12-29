@@ -31,7 +31,7 @@ To use it in a layout you already have, one with a `panel-body` stack and the `t
 ## What it runs
 
 - `gh pr view` and `gh api graphql`, about once a minute while the panel is open.
-- `git fetch` of the PR's base branch, only when your branch or the base moved. This updates that one remote-tracking branch.
+- `git fetch` of the PR's base branch, only when your branch or the base moved. This updates that one remote-tracking branch. It is skipped, with a warning, if the repository's own git config sets a program to run (such as `core.sshCommand`).
 - Ticking a file saves "Viewed" to your GitHub account.
 
 Tested on macOS only.

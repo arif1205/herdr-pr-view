@@ -1,7 +1,7 @@
 // node --test mods/pr-view/diff.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { baseRemote, changedFiles } from "./diff.js";
+import { baseRemote, changedFiles, runsPrograms } from "./diff.js";
 
 test("baseRemote finds the PR's base repo in any URL form", () => {
   const pr = "https://github.com/Acme/app/pull/7";
@@ -19,4 +19,13 @@ test("changedFiles joins status and counts", () => {
     { status: "D", path: "old", add: 0, del: 9, binary: false },
   ]);
   assert.deepEqual(changedFiles("", ""), []);
+});
+
+test("runsPrograms distrusts only the repository's own config", () => {
+  for (const key of ["core.sshcommand", "credential.helper", "credential.https://github.com.helper", "remote.origin.uploadpack", "protocol.ext.allow"]) {
+    assert.equal(runsPrograms(`local\0${key}\nx\0`), true, key);
+    assert.equal(runsPrograms(`global\0${key}\nx\0`), false, key);
+  }
+  assert.equal(runsPrograms("worktree\0core.sshcommand\nx\0"), true);
+  assert.equal(runsPrograms("local\0remote.origin.url\ngit@github.com:a/b.git\0local\0core.hookspath\n.husky\0"), false);
 });
