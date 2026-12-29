@@ -6,6 +6,7 @@ A **PR View** button beside Files and Changes in the [Herdr desktop app](https:/
 
 - Changed files with line counts, and the diff of the file you pick.
 - GitHub's own "Viewed" checkbox per file, synced both ways with the web.
+- Click the PR number to open it on GitHub.
 - The PR's description and CI checks, folded until you open them.
 - Buttons to mark the PR ready or draft, close, reopen and merge it. Close and merge ask first.
 - Each space's PR is cached, so switching back is instant.

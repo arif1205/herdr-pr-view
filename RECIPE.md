@@ -21,6 +21,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - The first file's diff opens by itself. Click a row to show or close its diff.
 - Click a checkbox to mark the file viewed on GitHub, again to unmark. It changes at once and reverts with a note if GitHub refuses.
 - Ready for review and Make draft act at once. Close and Merge… first ask on a line of their own under the buttons; Merge… offers the methods the repository allows. A closed PR shows Reopen.
+- Click the PR number to open the PR in the browser.
 - Click Description or Checks to unfold it. Click a check to open its page in the browser. Without any, the line says `none`.
 - Switching space shows that folder's last PR at once, with the same file open, then checks it in the background.
 - No open PR, no repository, or a failing `gh` shows a line of text instead of the list.

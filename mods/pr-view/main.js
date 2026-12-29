@@ -416,7 +416,9 @@ export default class PrView extends View {
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
-        .child((bare ? div().font_medium() : div().font_semibold()).flex_none().child(pr ? `PR #${pr.number}` : "PR View"))
+        .child((bare ? div().font_medium() : div().font_semibold()).id("pr-number").flex_none().child(pr ? `PR #${pr.number}` : "PR View")
+          .when(webLink(pr?.url), el => el.role("link").accessibility_label(`Open PR #${pr?.number} in the browser`).tooltip("Open in browser")
+            .cursor_pointer().hover(s => s.text_color(t.accent)).on_click((_e, cx) => cx.open_url(pr.url))))
         .when(Boolean(pr), el => el
           .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).flex_none().text_size(10).text_color(t.muted).child(this.viewed ? `${this.files.filter(f => this.viewed.get(f.path)).length}/${this.total} viewed` : `${this.total} files`))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`→ ${pr?.baseRefName} · ${pr?.title}`))
