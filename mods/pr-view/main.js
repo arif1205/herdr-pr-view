@@ -128,10 +128,17 @@ export default class PrView extends View {
   // Returns whether anything may look different.
   async refresh(context, cx) {
     const { cwd, on } = location();
-    if (!cwd) { this.clear("No folder"); return true; }
+    // Without a repository there is no HEAD to remember: set the next look here, or every redraw starts one.
+    const nothing = error => {
+      const same = this.error === error && !this.pr;
+      context.prAt = Date.now() + PR_MS; context.head = null;
+      this.clear(error);
+      return !same;
+    };
+    if (!cwd) return nothing("No folder");
     const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
     if (!this.current(context)) return false;
-    if (top.code !== 0) { this.clear("Not a git repository"); return true; }
+    if (top.code !== 0) return nothing("Not a git repository");
     const root = top.stdout.trim();
     const git = async (args, timeout) => {
       const r = await exec("git", [...READ, ...args], { cwd: root, on, timeout });
@@ -216,7 +223,7 @@ export default class PrView extends View {
   act(pr, doing, args, cx) {
     if (this.acting) return;
     const { context, root, on } = this;
-    this.acting = doing; this.asking = null; this.note = null;
+    this.acting = { url: pr.url, doing }; this.asking = null; this.note = null;
     cx.spawn(async cx => {
       let failed = null;
       try {
@@ -259,6 +266,8 @@ export default class PrView extends View {
     cx.notify();
   }
 
+  progress(pr) { return this.acting?.url === pr.url ? `${this.acting.doing}…` : ""; }
+
   button(id, label, t, action, { solid = false, off = null } = {}) {
     const enabled = !off && !this.acting;
     return div().id(`pr-${id}`).h(24).px(9).flex().flex_none().items_center().rounded(6).text_size(11)
@@ -273,7 +282,7 @@ export default class PrView extends View {
     const conflict = pr.mergeable === "CONFLICTING";
     return h_flex().flex_none().px(14).py(7).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().flex_none().text_size(11).font_medium().text_color(pr.isDraft ? t.muted : t.ansi2).child(pr.isDraft ? "Draft" : "Open"))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(this.acting ? t.muted : t.ansi1).child(this.acting ? `${this.acting}…` : conflict ? "Conflicts" : ""))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(this.progress(pr) ? t.muted : t.ansi1).child(this.progress(pr) || (conflict ? "Conflicts" : "")))
       .child(pr.isDraft
         ? this.button("ready", "Ready for review", t, cx => this.act(pr, "Marking ready", ["ready"], cx))
         : this.button("draft", "Make draft", t, cx => this.act(pr, "Making draft", ["ready", "--undo"], cx)))
@@ -416,7 +425,7 @@ export default class PrView extends View {
       .when(Boolean(pr && this.asking), el => el.child(this.question(pr, t)))
       .when(Boolean(pr), el => el.child(this.description(pr, t)).child(this.checks(pr, t)))
       .when(Boolean(this.gone), el => el.child(h_flex().flex_none().px(14).py(7).border_b(1).border_color(t.border)
-        .child(this.button("reopen", this.acting ? `${this.acting}…` : "Reopen", t, cx => this.act(this.gone, "Reopening", ["reopen"], cx)))))
+        .child(this.button("reopen", this.progress(this.gone) || "Reopen", t, cx => this.act(this.gone, "Reopening", ["reopen"], cx)))))
       .when(Boolean(this.warning), el => el.child(div().flex_none().px(14).py(4).text_size(11).text_color(t.blocked).child(this.warning)))
       // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
       .child(div().flex_1().min_h(44).max_h(this.files.length * 28 + 12).relative().border_b(1).border_color(t.border)
