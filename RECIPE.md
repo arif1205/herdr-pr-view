@@ -2,6 +2,8 @@
 
 A Herdr window with a third side panel beside Files and Changes: the current branch's open GitHub pull request, as a file list and a diff against the PR's base, with GitHub's "Viewed" ticks.
 
+![PR View](preview.png)
+
 ## What you see
 
 - **Tab row** (42 px): the shipped `tabs` row, with a PR View button (14 px pull request icon and label) after Files and Changes.
@@ -34,6 +36,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 
 ## Watch out
 
+- The panel runs git without a click. Fetch only when every repository-level git setting is on the known-safe list in `diff.js`, or a planted `.git/config` could run a program.
 - The base can live on `upstream`, not `origin`: match remotes by the PR's URL.
 - `gh pr view` also returns closed and merged PRs: check the state.
 - Timers run while the panel is hidden. Do nothing then, or every space keeps calling GitHub.

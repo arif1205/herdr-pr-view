@@ -1,5 +1,7 @@
 # PR View for Herdr
 
+![PR View](preview.png)
+
 A **PR View** button beside Files and Changes in the [Herdr desktop app](https://github.com/herdrdev/herdr-app). It shows what the current branch's open pull request changes, compared with the PR's base branch. Changes goes empty once you commit; PR View doesn't.
 
 - Changed files with line counts, and the diff of the file you pick.
@@ -31,7 +33,7 @@ To use it in a layout you already have, one with a `panel-body` stack and the `t
 ## What it runs
 
 - `gh pr view` and `gh api graphql`, about once a minute while the panel is open.
-- `git fetch` of the PR's base branch, only when your branch or the base moved. This updates that one remote-tracking branch. It is skipped, with a warning, if the repository's own git config sets a program to run (such as `core.sshCommand`).
+- `git fetch` of the PR's base branch, only when your branch or the base moved. This updates that one remote-tracking branch. It is skipped, with a warning, if the repository's own git config has settings not known to be safe (such as `core.sshCommand` or a proxy).
 - Ticking a file saves "Viewed" to your GitHub account.
 
 Tested on macOS only.
