@@ -46,7 +46,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - `herdr-app check` renders only the empty panel. Check a copy preloaded with files too: a wrong role name (`checkbox` instead of `check_box`) only fails there.
 - Fetch and diff again only when HEAD, the base name or the base commit changed.
 - A tick made while GitHub is answering must not be overwritten by that answer.
-- Merge with `--match-head-commit`, so commits the person hasn't seen can't be merged. Drop an open question when the PR or the space changes.
+- Merge with `--match-head-commit`, so commits the person hasn't seen can't be merged, and only while local HEAD is the PR's head. Check the base branch again right before. Drop an open question when the PR or the space changes.
 - Uncommitted work is not shown; that is what Changes is for.
 - Limits: 1,000 files, 1,500 diff lines per file, 30 cached folders (in memory).
 - Renames show as a delete and an add. The deleted half has no checkbox, because GitHub lists only the new path.

@@ -182,7 +182,7 @@ export default class PrView extends View {
     // A tick made while GitHub was answering is newer than that answer.
     if (this.pr?.id !== pr.id || (viewed && marks === this.marks && !this.marking)) this.viewed = viewed;
     // A question about an older version of the PR no longer stands.
-    if (this.pr?.id !== pr.id || this.pr.headRefOid !== pr.headRefOid || this.pr.isDraft !== pr.isDraft) this.asking = null;
+    if (this.pr?.id !== pr.id || this.pr.headRefOid !== pr.headRefOid || this.pr.isDraft !== pr.isDraft || this.pr.baseRefName !== pr.baseRefName || this.head !== head) this.asking = null;
     this.pr = pr; this.gone = null; this.head = head; this.from = from; this.sha = sha; this.warning = warning; this.error = null;
     this.stale = stale;
     if (files) {
@@ -215,6 +215,12 @@ export default class PrView extends View {
     cx.spawn(async cx => {
       let failed = null;
       try {
+        if (args[0] === "merge") {
+          // --match-head-commit covers the commits, but nothing covers a base changed since the question.
+          const now = await exec("gh", ["pr", "view", pr.url, "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: root, on });
+          if (now.code !== 0) throw new Error(now.stderr.trim() || "could not check the base branch");
+          if (now.stdout.trim() !== pr.baseRefName) throw new Error(`the base branch is now ${now.stdout.trim()}, not ${pr.baseRefName}`);
+        }
         const r = await exec("gh", ["pr", args[0], pr.url, ...args.slice(1)], { cwd: root, on, timeout: 60000 });
         if (r.code !== 0) failed = r.stderr.trim() || r.stdout.trim() || "gh failed";
       } catch (e) { failed = String(e?.message ?? e); }
@@ -267,14 +273,14 @@ export default class PrView extends View {
         ? this.button("ready", "Ready for review", t, cx => this.act(pr, "Marking ready", ["ready"], cx))
         : this.button("draft", "Make draft", t, cx => this.act(pr, "Making draft", ["ready", "--undo"], cx)))
       .child(this.button("close", "Close", t, cx => { this.asking = { what: "close" }; this.note = null; cx.notify(); }))
-      .child(this.button("merge", "Merge…", t, cx => this.askMerge(cx), { off: pr.isDraft ? "Drafts can't be merged" : conflict ? "Resolve the conflicts first" : null }));
+      .child(this.button("merge", "Merge…", t, cx => this.askMerge(cx), { off: pr.isDraft ? "Drafts can't be merged" : conflict ? "Resolve the conflicts first" : pr.headRefOid !== this.sha ? "Push or pull first: this shows your local commits, not the PR's" : null }));
   }
 
   // On its own line under the buttons, so a double-click can't confirm.
   question(pr, t) {
-    const { what, methods } = this.asking, unpushed = pr.headRefOid !== this.sha;
+    const { what, methods } = this.asking;
     const text = what === "close" ? `Close PR #${pr.number} without merging?`
-      : `Merge PR #${pr.number} into ${pr.baseRefName}? This can't be undone.${unpushed ? " Your local commits differ from the PR: only what is pushed gets merged." : ""}`;
+      : `Merge PR #${pr.number} into ${pr.baseRefName}? This can't be undone.`;
     return v_flex().flex_none().px(14).py(9).gap(8).border_b(1).border_color(t.border).bg(t.raised).text_size(12)
       .child(div().w_full().child(text))
       .child(h_flex().gap(6).items_center()
