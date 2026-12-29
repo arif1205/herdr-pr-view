@@ -1,7 +1,7 @@
 // node --test mods/pr-view/diff.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { baseRemote, changedFiles, runsPrograms } from "./diff.js";
+import { baseRemote, changedFiles, repoConfig } from "./diff.js";
 
 test("baseRemote finds the PR's base repo in any URL form", () => {
   const pr = "https://github.com/Acme/app/pull/7";
@@ -21,11 +21,18 @@ test("changedFiles joins status and counts", () => {
   assert.deepEqual(changedFiles("", ""), []);
 });
 
-test("runsPrograms distrusts only the repository's own config", () => {
-  for (const key of ["core.sshcommand", "credential.helper", "credential.https://github.com.helper", "remote.origin.uploadpack", "protocol.ext.allow"]) {
-    assert.equal(runsPrograms(`local\0${key}\nx\0`), true, key);
-    assert.equal(runsPrograms(`global\0${key}\nx\0`), false, key);
+test("baseRemote skips a remote name git would read as an option", () => {
+  assert.equal(baseRemote("--upload-pack=evil\tgit@github.com:acme/app.git (fetch)\n", "https://github.com/acme/app/pull/7"), null);
+});
+
+test("repoConfig trusts only known repository settings", () => {
+  const safe = (scope, key) => repoConfig(`${scope}\0${key}\nx\0`).safe;
+  for (const key of ["core.sshcommand", "core.askpass", "credential.helper", "credential.https://github.com.helper", "remote.origin.uploadpack", "remote.origin.proxy",
+    "protocol.ext.allow", "hook.x.command", "http.proxy", "http.https://github.com.sslverify", "url.x.insteadof", "made.up"]) {
+    assert.equal(safe("local", key), false, key);
+    assert.equal(safe("worktree", key), false, key);
+    assert.equal(safe("global", key), true, key);
   }
-  assert.equal(runsPrograms("worktree\0core.sshcommand\nx\0"), true);
-  assert.equal(runsPrograms("local\0remote.origin.url\ngit@github.com:a/b.git\0local\0core.hookspath\n.husky\0"), false);
+  for (const key of ["core.bare", "core.hookspath", "remote.my/fork.url", "branch.fix/a.b.merge", "branch.x.vscode-merge-base", "lfs.repositoryformatversion", "user.email"]) assert.equal(safe("local", key), true, key);
+  assert.deepEqual(repoConfig("local\0remote.origin.promisor\ntrue\0"), { safe: true, lazy: true });
 });

@@ -2,7 +2,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, layout, theme, settings, window, props } from "herdr";
-import { baseRemote, changedFiles, runsPrograms } from "./diff.js";
+import { baseRemote, changedFiles, repoConfig } from "./diff.js";
 
 const HEAD_MS = 5000, PR_MS = 60000, MAX_FILES = 1000, CACHED = 30;
 // What a space's folder shows, kept while another one is on screen.
@@ -156,8 +156,10 @@ export default class PrView extends View {
       if (!remote) throw new Error(`No git remote points to the base repo of PR #${pr.number}`);
       const base = `refs/remotes/${remote}/${pr.baseRefName}`;
       stale = false;
-      if (runsPrograms(await git(["config", "--list", "--show-scope", "-z"]))) stale = "This repository's git config can run programs, so the base was not fetched";
-      else try { await git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", remote, `+refs/heads/${pr.baseRefName}:${base}`], 60000); }
+      const { safe, lazy } = repoConfig(await git(["config", "--list", "--show-scope", "-z"]));
+      if (!safe && lazy) throw new Error("This partial clone has git settings PR View does not trust");
+      if (!safe) stale = "Base not fetched: this repository has git settings PR View does not trust";
+      else try { await git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--end-of-options", remote, `+refs/heads/${pr.baseRefName}:${base}`], 60000); }
       catch { stale = `Could not fetch ${pr.baseRefName}: comparing with the last fetched copy`; }
       // Same as GitHub's "Files changed": from where the branch left the base.
       from = (await git(["merge-base", base, sha])).trim();
