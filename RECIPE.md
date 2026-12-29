@@ -10,6 +10,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - **Side panel** (368 px, resizable from 280 to 900): Files, Changes or PR View, hidden until opened.
 - **PR View, top to bottom:**
   - Header (42 px): `PR #7`, a `2/8 viewed` badge, `→ base · title`, total added and removed lines.
+  - Status row: `Draft` or `Open` (or `Conflicts`), then Ready for review or Make draft, Close, Merge…
   - A warning line, only when there is something to warn about.
   - File rows (28 px): status letter, dimmed folder, name, line counts, a 14 px checkbox. Viewed files are at half opacity.
   - The picked file's diff, with line numbers and tinted added and removed rows.
@@ -18,6 +19,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 
 - The first file's diff opens by itself. Click a row to show or close its diff.
 - Click a checkbox to mark the file viewed on GitHub, again to unmark. It changes at once and reverts with a note if GitHub refuses.
+- Ready for review and Make draft act at once. Close and Merge… first ask on a line of their own under the buttons; Merge… offers the methods the repository allows. A closed PR shows Reopen.
 - Switching space shows that folder's last PR at once, with the same file open, then checks it in the background.
 - No open PR, no repository, or a failing `gh` shows a line of text instead of the list.
 - Agent statuses look as they do in the shipped `tabs`, `spaces` and `agents` mods.
@@ -32,6 +34,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - Programs: `git` and `gh`, on the space's machine.
   - `gh pr view --json` finds the PR, its base and its state.
   - `git fetch` of the base from the remote that matches the PR's repo, then `git merge-base` and `git diff` from there to local `HEAD`.
+  - `gh pr ready`, `close`, `reopen` and `merge`, given the PR's URL; `gh repo view --json` for the allowed merge methods.
   - `gh api graphql`: `viewerViewedState`, `markFileAsViewed`, `unmarkFileAsViewed`.
 
 ## Watch out
@@ -43,6 +46,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - `herdr-app check` renders only the empty panel. Check a copy preloaded with files too: a wrong role name (`checkbox` instead of `check_box`) only fails there.
 - Fetch and diff again only when HEAD, the base name or the base commit changed.
 - A tick made while GitHub is answering must not be overwritten by that answer.
+- Merge with `--match-head-commit`, so commits the person hasn't seen can't be merged. Drop an open question when the PR or the space changes.
 - Uncommitted work is not shown; that is what Changes is for.
 - Limits: 1,000 files, 1,500 diff lines per file, 30 cached folders (in memory).
 - Renames show as a delete and an add. The deleted half has no checkbox, because GitHub lists only the new path.

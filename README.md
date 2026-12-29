@@ -6,6 +6,7 @@ A **PR View** button beside Files and Changes in the [Herdr desktop app](https:/
 
 - Changed files with line counts, and the diff of the file you pick.
 - GitHub's own "Viewed" checkbox per file, synced both ways with the web.
+- Buttons to mark the PR ready or draft, close, reopen and merge it. Close and merge ask first.
 - Each space's PR is cached, so switching back is instant.
 
 ## Needs
@@ -34,6 +35,7 @@ To use it in a layout you already have, one with a `panel-body` stack and the `t
 
 - `gh pr view` and `gh api graphql`, about once a minute while the panel is open.
 - `git fetch` of the PR's base branch, only when your branch or the base moved. This updates that one remote-tracking branch. It is skipped, with a warning, if the repository's own git config has settings not known to be safe (such as `core.sshCommand` or a proxy).
+- The status buttons run `gh pr ready`, `gh pr close`, `gh pr reopen` and `gh pr merge`, only when clicked. They change the real pull request.
 - Ticking a file saves "Viewed" to your GitHub account.
 
 Tested on macOS only.

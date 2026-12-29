@@ -6,7 +6,7 @@ import { baseRemote, changedFiles, repoConfig } from "./diff.js";
 
 const HEAD_MS = 5000, PR_MS = 60000, MAX_FILES = 1000, CACHED = 30;
 // What a space's folder shows, kept while another one is on screen.
-const KEPT = ["context", "root", "on", "head", "from", "sha", "stale", "pr", "viewed", "files", "total", "add", "del", "open", "closed", "error", "note", "warning", "rows", "longest", "gutterChars"];
+const KEPT = ["context", "root", "on", "head", "from", "sha", "stale", "pr", "gone", "viewed", "files", "total", "add", "del", "open", "closed", "error", "note", "warning", "rows", "longest", "gutterChars"];
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -50,6 +50,7 @@ function diffRows(lines) {
 const VIEWED = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){
   files(first:100,after:$endCursor){nodes{path viewerViewedState} pageInfo{hasNextPage endCursor}}}}}`;
 const mark = name => `mutation($id:ID!,$path:String!){${name}(input:{pullRequestId:$id,path:$path}){clientMutationId}}`;
+const METHODS = [["mergeCommitAllowed", "--merge", "Merge commit"], ["squashMergeAllowed", "--squash", "Squash"], ["rebaseMergeAllowed", "--rebase", "Rebase"]];
 const find = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, child) => hit ?? find(child, id), null);
 
 // Timers keep running while the panel is closed: don't call GitHub then.
@@ -68,7 +69,7 @@ export default class PrView extends View {
 
   reset() {
     for (const field of KEPT) this[field] = null;
-    this.marks = 0; this.pr = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.closed = false;
+    this.marks = 0; this.asking = null; this.pr = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.closed = false;
     this.error = null; this.note = null; this.warning = null; this.loading = false;
     this.setLines([]);
   }
@@ -118,7 +119,7 @@ export default class PrView extends View {
   }
 
   clear(error) {
-    this.pr = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.warning = null; this.note = null;
+    this.pr = null; this.gone = null; this.asking = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.warning = null; this.note = null;
     this.setLines([]); this.error = error;
   }
 
@@ -141,12 +142,16 @@ export default class PrView extends View {
     if (this.head && this.head.split("\n")[1] !== head.split("\n")[1]) { this.clear(null); cx.notify(); } // another branch's PR
     context.head = head; context.prAt = Date.now() + PR_MS; this.root = root; this.on = on;
 
-    const view = await exec("gh", ["pr", "view", "--json", "id,number,title,url,state,baseRefName,baseRefOid,headRefOid"], { cwd: root, on });
+    const view = await exec("gh", ["pr", "view", "--json", "id,number,title,url,state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid"], { cwd: root, on });
     if (!this.current(context)) return false;
     const missing = view.code !== 0 && /no (open )?pull requests? found/i.test(view.stderr);
     if (view.code !== 0 && !missing) throw new Error(view.stderr.trim() || "gh pr view failed");
     const pr = missing ? null : JSON.parse(view.stdout);
-    if (pr?.state !== "OPEN") { this.clear("No open PR for this branch"); return true; }
+    if (pr?.state !== "OPEN") {
+      this.clear(pr ? `PR #${pr.number} is ${pr.state.toLowerCase()}` : "No open PR for this branch");
+      if (pr?.state === "CLOSED") this.gone = pr;
+      return true;
+    }
 
     const sha = head.split("\n")[0], last = this.pr;
     let { from, stale } = this, files = null;
@@ -176,7 +181,9 @@ export default class PrView extends View {
     const moved = this.from !== from || this.sha !== sha;
     // A tick made while GitHub was answering is newer than that answer.
     if (this.pr?.id !== pr.id || (viewed && marks === this.marks && !this.marking)) this.viewed = viewed;
-    this.pr = pr; this.head = head; this.from = from; this.sha = sha; this.warning = warning; this.error = null;
+    // A question about an older version of the PR no longer stands.
+    if (this.pr?.id !== pr.id || this.pr.headRefOid !== pr.headRefOid || this.pr.isDraft !== pr.isDraft) this.asking = null;
+    this.pr = pr; this.gone = null; this.head = head; this.from = from; this.sha = sha; this.warning = warning; this.error = null;
     this.stale = stale;
     if (files) {
       this.total = files.length; this.files = files.slice(0, MAX_FILES);
@@ -198,6 +205,84 @@ export default class PrView extends View {
       "--jq", ".data.repository.pullRequest.files.nodes[]|[.path,.viewerViewedState]|tojson"], { cwd: root, on });
     if (r.code !== 0) throw new Error(r.stderr);
     return new Map(r.stdout.split("\n").filter(Boolean).map(line => { const [path, state] = JSON.parse(line); return [path, state === "VIEWED"]; }));
+  }
+
+  // Changes the PR on GitHub. The URL names it whatever repository or branch is on screen by then.
+  act(pr, doing, args, cx) {
+    if (this.acting) return;
+    const { context, root, on } = this;
+    this.acting = doing; this.asking = null; this.note = null;
+    cx.spawn(async cx => {
+      let failed = null;
+      try {
+        const r = await exec("gh", ["pr", args[0], pr.url, ...args.slice(1)], { cwd: root, on, timeout: 60000 });
+        if (r.code !== 0) failed = r.stderr.trim() || r.stdout.trim() || "gh failed";
+      } catch (e) { failed = String(e?.message ?? e); }
+      this.acting = null;
+      // Ask GitHub what is true now, also after a failure: a timeout may still have gone through.
+      context.prAt = 0;
+      if (this.context?.key === context.key) {
+        this.context.prAt = 0;
+        if (failed) this.note = `${doing} failed: ${failed}`;
+      }
+      this.refreshIfDue(cx);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  askMerge(cx) {
+    const { pr, context, root, on } = this, asking = { what: "merge", methods: null };
+    this.asking = asking; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const r = await exec("gh", ["repo", "view", pr.url.replace(/\/pull\/\d+$/, ""), "--json", METHODS.map(m => m[0]).join(",")], { cwd: root, on });
+        if (r.code !== 0) throw new Error(r.stderr.trim());
+        const allowed = JSON.parse(r.stdout);
+        asking.methods = METHODS.filter(([field]) => allowed[field]);
+      } catch (e) {
+        if (this.asking === asking) { this.asking = null; if (this.current(context)) this.note = `Could not read the repository's merge methods: ${e?.message ?? e}`; }
+      }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  button(id, label, t, action, { solid = false, off = null } = {}) {
+    const enabled = !off && !this.acting;
+    return div().id(`pr-${id}`).h(24).px(9).flex().flex_none().items_center().rounded(6).text_size(11)
+      .role("button").accessibility_label(label)
+      .bg(solid && enabled ? t.solid : t.raised).text_color(!enabled ? t.dim : solid ? t.solid_foreground : t.foreground)
+      .when(Boolean(off), el => el.tooltip(off))
+      .when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.85)).on_click((_e, cx) => action(cx)))
+      .child(label);
+  }
+
+  statusRow(pr, t) {
+    const conflict = pr.mergeable === "CONFLICTING";
+    return h_flex().flex_none().px(14).py(7).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(div().flex_none().text_size(11).font_medium().text_color(pr.isDraft ? t.muted : t.ansi2).child(pr.isDraft ? "Draft" : "Open"))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(this.acting ? t.muted : t.ansi1).child(this.acting ? `${this.acting}…` : conflict ? "Conflicts" : ""))
+      .child(pr.isDraft
+        ? this.button("ready", "Ready for review", t, cx => this.act(pr, "Marking ready", ["ready"], cx))
+        : this.button("draft", "Make draft", t, cx => this.act(pr, "Making draft", ["ready", "--undo"], cx)))
+      .child(this.button("close", "Close", t, cx => { this.asking = { what: "close" }; this.note = null; cx.notify(); }))
+      .child(this.button("merge", "Merge…", t, cx => this.askMerge(cx), { off: pr.isDraft ? "Drafts can't be merged" : conflict ? "Resolve the conflicts first" : null }));
+  }
+
+  // On its own line under the buttons, so a double-click can't confirm.
+  question(pr, t) {
+    const { what, methods } = this.asking, unpushed = pr.headRefOid !== this.sha;
+    const text = what === "close" ? `Close PR #${pr.number} without merging?`
+      : `Merge PR #${pr.number} into ${pr.baseRefName}? This can't be undone.${unpushed ? " Your local commits differ from the PR: only what is pushed gets merged." : ""}`;
+    return v_flex().flex_none().px(14).py(9).gap(8).border_b(1).border_color(t.border).bg(t.raised).text_size(12)
+      .child(div().w_full().child(text))
+      .child(h_flex().gap(6).items_center()
+        .child(this.button("cancel", "Cancel", t, cx => { this.asking = null; cx.notify(); }))
+        .when(what === "close", el => el.child(this.button("close-yes", "Close PR", t, cx => this.act(pr, "Closing", ["close"], cx), { solid: true })))
+        .when(what === "merge" && !methods, el => el.child(div().text_size(11).text_color(t.dim).child("Checking merge methods…")))
+        // GitHub refuses if the PR got commits since this panel last looked.
+        .children((methods ?? []).map(([, flag, label]) => this.button(`merge${flag}`, label, t, cx => this.act(pr, "Merging", ["merge", flag, "--match-head-commit", pr.headRefOid], cx), { solid: true }))));
   }
 
   toggleViewed(path, cx) {
@@ -281,6 +366,10 @@ export default class PrView extends View {
           .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).flex_none().text_size(10).text_color(t.muted).child(this.viewed ? `${this.files.filter(f => this.viewed.get(f.path)).length}/${this.total} viewed` : `${this.total} files`))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`→ ${pr?.baseRefName} · ${pr?.title}`))
           .child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${this.add}`)).child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${this.del}`))))
+      .when(Boolean(pr), el => el.child(this.statusRow(pr, t)))
+      .when(Boolean(pr && this.asking), el => el.child(this.question(pr, t)))
+      .when(Boolean(this.gone), el => el.child(h_flex().flex_none().px(14).py(7).border_b(1).border_color(t.border)
+        .child(this.button("reopen", this.acting ? `${this.acting}…` : "Reopen", t, cx => this.act(this.gone, "Reopening", ["reopen"], cx)))))
       .when(Boolean(this.warning), el => el.child(div().flex_none().px(14).py(4).text_size(11).text_color(t.blocked).child(this.warning)))
       // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
       .child(div().flex_1().min_h(44).max_h(this.files.length * 28 + 12).relative().border_b(1).border_color(t.border)
