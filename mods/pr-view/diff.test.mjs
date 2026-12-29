@@ -34,5 +34,9 @@ test("repoConfig trusts only known repository settings", () => {
     assert.equal(safe("global", key), true, key);
   }
   for (const key of ["core.bare", "core.hookspath", "remote.my/fork.url", "branch.fix/a.b.merge", "branch.x.vscode-merge-base", "lfs.repositoryformatversion", "user.email"]) assert.equal(safe("local", key), true, key);
+  for (const entry of ["remote.--upload-pack=evil.promisor\ntrue", "extensions.partialclone\n--upload-pack=evil", "extensions.partialclone"]) {
+    assert.deepEqual(repoConfig(`local\0${entry}\0`), { safe: false, lazy: true }, entry);
+  }
+  assert.deepEqual(repoConfig("local\0extensions.partialclone\norigin\0"), { safe: true, lazy: true });
   assert.deepEqual(repoConfig("local\0remote.origin.promisor\ntrue\0"), { safe: true, lazy: true });
 });

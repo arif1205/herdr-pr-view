@@ -1,10 +1,13 @@
+// git would read a remote name with a leading dash as an option.
+const NAME = /^\w[\w./-]*$/;
+
 // The remote holding a PR's base repo: its base can be upstream, not origin.
 export function baseRemote(remotes, prUrl) {
   const repo = /^https?:\/\/([^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(prUrl)?.[1].toLowerCase();
   if (!repo) return null;
   for (const line of remotes.split("\n")) {
     const [, name, url] = /^(\S+)\t(\S+) \(fetch\)/.exec(line) ?? [];
-    if (!name || !/^\w[\w./-]*$/.test(name)) continue; // git would read a leading dash as an option
+    if (!name || !NAME.test(name)) continue;
     const path = url.toLowerCase().replace(/^[a-z+]+:\/\//, "").replace(/^[^@/]*@/, "")
       .replace(/^([^/:]+):(?:\d+\/)?/, "$1/").replace(/\/$/, "").replace(/\.git$/, "");
     if (path === repo) return name;
@@ -43,8 +46,10 @@ export function repoConfig(config) {
   const fields = config.split("\0"), found = { safe: true, lazy: false };
   for (let i = 0; i + 1 < fields.length; i += 2) {
     if (fields[i] !== "local" && fields[i] !== "worktree") continue;
-    const key = fields[i + 1].split("\n")[0];
-    if (!SAFE.test(key)) found.safe = false;
+    const [key, value = ""] = fields[i + 1].split(/\n(.*)/s);
+    // A partial clone's own fetches use these names, whichever remote the PR is on.
+    const remote = /^remote\.(.*)\.[^.]*$/is.exec(key)?.[1] ?? (/^extensions\.partialclone$/i.test(key) ? value : null);
+    if (!SAFE.test(key) || (remote !== null && !NAME.test(remote))) found.safe = false;
     if (/^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$/is.test(key)) found.lazy = true;
   }
   return found;
