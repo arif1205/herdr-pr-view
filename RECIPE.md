@@ -1,0 +1,52 @@
+# PR View
+
+A Herdr window with a third side panel beside Files and Changes: the current branch's open GitHub pull request, as a file list and a diff against the PR's base, with GitHub's "Viewed" ticks.
+
+## What you see
+
+- **Tab row** (42 px): the shipped `tabs` row, with a PR View button (14 px pull request icon and label) after Files and Changes.
+- **Side panel** (368 px, resizable from 280 to 900): Files, Changes or PR View, hidden until opened.
+- **PR View, top to bottom:**
+  - Header (42 px): `PR #7`, a `2/8 viewed` badge, `→ base · title`, total added and removed lines.
+  - A warning line, only when there is something to warn about.
+  - File rows (28 px): status letter, dimmed folder, name, line counts, a 14 px checkbox. Viewed files are at half opacity.
+  - The picked file's diff, with line numbers and tinted added and removed rows.
+
+## How it behaves
+
+- The first file's diff opens by itself. Click a row to show or close its diff.
+- Click a checkbox to mark the file viewed on GitHub, again to unmark. It changes at once and reverts with a note if GitHub refuses.
+- Switching space shows that folder's last PR at once, with the same file open, then checks it in the background.
+- No open PR, no repository, or a failing `gh` shows a line of text instead of the list.
+- Agent statuses look as they do in the shipped `tabs`, `spaces` and `agents` mods.
+
+## Built from
+
+- `layouts/pr-view.json`: sidebar, tab row, terminals, side panel, status row. `panel-body` is a stack of `files`, `changes` and `pr-view`.
+- `mods/pr-view`: a modified copy of the shipped `changes` mod. `diff.js` holds the parsing, `diff.test.mjs` its test.
+- `mods/pr-tabs`: a copy of the shipped `tabs` mod plus the button.
+- Shipped mods: `workspace-chrome`, `spaces`, `agents`, `pane`, `files`, `changes`, `workspace-status`.
+- From `herdr`: `exec`, `spaces`, `panes`, `focused`, `layout`, `theme`, `settings`, `window`, `props`.
+- Programs: `git` and `gh`, on the space's machine.
+  - `gh pr view --json` finds the PR, its base and its state.
+  - `git fetch` of the base from the remote that matches the PR's repo, then `git merge-base` and `git diff` from there to local `HEAD`.
+  - `gh api graphql`: `viewerViewedState`, `markFileAsViewed`, `unmarkFileAsViewed`.
+
+## Watch out
+
+- The base can live on `upstream`, not `origin`: match remotes by the PR's URL.
+- `gh pr view` also returns closed and merged PRs: check the state.
+- Timers run while the panel is hidden. Do nothing then, or every space keeps calling GitHub.
+- `herdr-app check` renders only the empty panel. Check a copy preloaded with files too: a wrong role name (`checkbox` instead of `check_box`) only fails there.
+- Fetch and diff again only when HEAD, the base name or the base commit changed.
+- A tick made while GitHub is answering must not be overwritten by that answer.
+- Uncommitted work is not shown; that is what Changes is for.
+- Limits: 1,000 files, 1,500 diff lines per file, 30 cached folders (in memory).
+- Renames show as a delete and an add. The deleted half has no checkbox, because GitHub lists only the new path.
+
+## Done when
+
+- File count and line totals match the PR's "Files changed" tab on GitHub, for a PR without renames and a branch with nothing unpushed.
+- A tick here shows on the web after a reload, and a web tick shows here within about a minute.
+- Switching to another space and back shows the PR with no "Loading PR…".
+- A branch without an open PR says "No open PR for this branch".
