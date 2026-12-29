@@ -54,3 +54,13 @@ export function repoConfig(config) {
   }
   return found;
 }
+
+// gh's statusCheckRollup mixes check runs (status, conclusion) and commit statuses (state). Failures come first.
+export function checkList(rollup) {
+  const order = ["failed", "running", "passed", "skipped"];
+  return rollup.map(c => {
+    const word = c.__typename === "StatusContext" ? c.state : c.status === "COMPLETED" ? c.conclusion : "PENDING";
+    const state = word === "SUCCESS" ? "passed" : word === "PENDING" || word === "EXPECTED" ? "running" : word === "SKIPPED" || word === "NEUTRAL" ? "skipped" : "failed";
+    return { name: [c.workflowName, c.name ?? c.context].filter(Boolean).join(" / "), state, url: c.detailsUrl ?? c.targetUrl ?? "" };
+  }).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+}

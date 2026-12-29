@@ -11,6 +11,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - **PR View, top to bottom:**
   - Header (42 px): `PR #7`, a `2/8 viewed` badge, `→ base · title`, total added and removed lines.
   - Status row: `Draft` or `Open` (or `Conflicts`), then Ready for review or Make draft, Close, Merge…
+  - Description and Checks: one 28 px line each, folded, with a count of failed, running, passed and skipped checks. Opened, each scrolls within 240 px.
   - A warning line, only when there is something to warn about.
   - File rows (28 px): status letter, dimmed folder, name, line counts, a 14 px checkbox. Viewed files are at half opacity.
   - The picked file's diff, with line numbers and tinted added and removed rows.
@@ -20,6 +21,7 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - The first file's diff opens by itself. Click a row to show or close its diff.
 - Click a checkbox to mark the file viewed on GitHub, again to unmark. It changes at once and reverts with a note if GitHub refuses.
 - Ready for review and Make draft act at once. Close and Merge… first ask on a line of their own under the buttons; Merge… offers the methods the repository allows. A closed PR shows Reopen.
+- Click Description or Checks to unfold it. Click a check to open its page in the browser. Without any, the line says `none`.
 - Switching space shows that folder's last PR at once, with the same file open, then checks it in the background.
 - No open PR, no repository, or a failing `gh` shows a line of text instead of the list.
 - Agent statuses look as they do in the shipped `tabs`, `spaces` and `agents` mods.
@@ -47,6 +49,8 @@ A Herdr window with a third side panel beside Files and Changes: the current bra
 - Fetch and diff again only when HEAD, the base name or the base commit changed.
 - A tick made while GitHub is answering must not be overwritten by that answer.
 - Merge with `--match-head-commit`, so commits the person hasn't seen can't be merged, and only while local HEAD is the PR's head. Check the base branch again right before. Drop an open question when the PR or the space changes.
+- Anyone can write a PR's text: open only `http(s)` links from it, never a file or an app link.
+- Some tokens can't read checks, which fails the whole `gh pr view`: ask again without `statusCheckRollup`.
 - Uncommitted work is not shown; that is what Changes is for.
 - Limits: 1,000 files, 1,500 diff lines per file, 30 cached folders (in memory).
 - Renames show as a delete and an add. The deleted half has no checkbox, because GitHub lists only the new path.

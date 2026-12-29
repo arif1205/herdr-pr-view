@@ -1,7 +1,7 @@
 // node --test mods/pr-view/diff.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { baseRemote, changedFiles, repoConfig } from "./diff.js";
+import { baseRemote, changedFiles, checkList, repoConfig } from "./diff.js";
 
 test("baseRemote finds the PR's base repo in any URL form", () => {
   const pr = "https://github.com/Acme/app/pull/7";
@@ -39,4 +39,12 @@ test("repoConfig trusts only known repository settings", () => {
   }
   assert.deepEqual(repoConfig("local\0extensions.partialclone\norigin\0"), { safe: true, lazy: true });
   assert.deepEqual(repoConfig("local\0remote.origin.promisor\ntrue\0"), { safe: true, lazy: true });
+});
+
+test("checkList reads both kinds of check, failures first", () => {
+  const run = (name, status, conclusion) => ({ __typename: "CheckRun", workflowName: "ci", name, status, conclusion, detailsUrl: "https://x/" + name });
+  const list = checkList([run("a", "COMPLETED", "SUCCESS"), run("b", "IN_PROGRESS", ""), run("c", "COMPLETED", "SKIPPED"), run("d", "COMPLETED", "TIMED_OUT"),
+    { __typename: "StatusContext", context: "deploy", state: "ERROR", targetUrl: "https://y" }, { __typename: "StatusContext", context: "e", state: "PENDING" }]);
+  assert.deepEqual(list.map(c => `${c.state} ${c.name}`), ["failed ci / d", "failed deploy", "running ci / b", "running e", "passed ci / a", "skipped ci / c"]);
+  assert.deepEqual(list.map(c => c.url).slice(0, 2), ["https://x/d", "https://y"]);
 });

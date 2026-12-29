@@ -1,12 +1,12 @@
 // Shipped `changes` mod, comparing the branch with its open PR's base instead of the working tree.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, TextView, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, layout, theme, settings, window, props } from "herdr";
-import { baseRemote, changedFiles, repoConfig } from "./diff.js";
+import { baseRemote, changedFiles, checkList, repoConfig } from "./diff.js";
 
 const HEAD_MS = 5000, PR_MS = 60000, MAX_FILES = 1000, CACHED = 30;
 // What a space's folder shows, kept while another one is on screen.
-const KEPT = ["context", "root", "on", "head", "from", "sha", "stale", "pr", "gone", "viewed", "files", "total", "add", "del", "open", "closed", "error", "note", "warning", "rows", "longest", "gutterChars"];
+const KEPT = ["context", "root", "on", "head", "from", "sha", "stale", "pr", "sections", "gone", "viewed", "files", "total", "add", "del", "open", "closed", "error", "note", "warning", "rows", "longest", "gutterChars"];
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -51,6 +51,8 @@ const VIEWED = `query($owner:String!,$name:String!,$number:Int!,$endCursor:Strin
   files(first:100,after:$endCursor){nodes{path viewerViewedState} pageInfo{hasNextPage endCursor}}}}}`;
 const mark = name => `mutation($id:ID!,$path:String!){${name}(input:{pullRequestId:$id,path:$path}){clientMutationId}}`;
 const METHODS = [["mergeCommitAllowed", "--merge", "Merge commit"], ["squashMergeAllowed", "--squash", "Squash"], ["rebaseMergeAllowed", "--rebase", "Rebase"]];
+// Anyone can write a PR: its links open web pages, never a local file or app.
+const webLink = url => /^https?:\/\//i.test(url);
 const find = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, child) => hit ?? find(child, id), null);
 
 // Timers keep running while the panel is closed: don't call GitHub then.
@@ -119,7 +121,7 @@ export default class PrView extends View {
   }
 
   clear(error) {
-    this.pr = null; this.gone = null; this.asking = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.warning = null; this.note = null;
+    this.pr = null; this.sections = null; this.gone = null; this.asking = null; this.viewed = null; this.files = []; this.total = 0; this.open = null; this.warning = null; this.note = null;
     this.setLines([]); this.error = error;
   }
 
@@ -142,7 +144,10 @@ export default class PrView extends View {
     if (this.head && this.head.split("\n")[1] !== head.split("\n")[1]) { this.clear(null); cx.notify(); } // another branch's PR
     context.head = head; context.prAt = Date.now() + PR_MS; this.root = root; this.on = on;
 
-    const view = await exec("gh", ["pr", "view", "--json", "id,number,title,url,state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid"], { cwd: root, on });
+    const fields = "id,number,title,url,state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid,body";
+    let view = await exec("gh", ["pr", "view", "--json", `${fields},statusCheckRollup`], { cwd: root, on });
+    // Some tokens may read a PR but not its checks.
+    if (view.code !== 0 && /not accessible|statusCheckRollup/i.test(view.stderr)) view = await exec("gh", ["pr", "view", "--json", fields], { cwd: root, on });
     if (!this.current(context)) return false;
     const missing = view.code !== 0 && /no (open )?pull requests? found/i.test(view.stderr);
     if (view.code !== 0 && !missing) throw new Error(view.stderr.trim() || "gh pr view failed");
@@ -276,6 +281,41 @@ export default class PrView extends View {
       .child(this.button("merge", "Merge…", t, cx => this.askMerge(cx), { off: pr.isDraft ? "Drafts can't be merged" : conflict ? "Resolve the conflicts first" : pr.headRefOid !== this.sha ? "Push or pull first: this shows your local commits, not the PR's" : null }));
   }
 
+  // One collapsed line, opened by a click when there is something to show.
+  section(id, title, summary, t, content) {
+    const open = Boolean(content && this.sections?.[id]);
+    return v_flex().flex_none().border_b(1).border_color(t.border)
+      .child(h_flex().id(`pr-section-${id}`).h(28).px(14).gap(6).items_center().text_size(11.5)
+        .when(Boolean(content), el => el.role("button").accessibility_label(`${title}, ${open ? "hide" : "show"}`).cursor_pointer().hover(s => s.bg(t.hover))
+          .on_click((_e, cx) => { this.sections = { ...this.sections, [id]: !open }; cx.notify(); }))
+        .child(div().size(12).flex_none().when(Boolean(content), el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(t.muted))))
+        .child(div().flex_1().child(title)).child(summary))
+      .when(open, el => el.child(div().relative().w_full()
+        .child(v_flex().id(`pr-section-${id}-body`).w_full().max_h(240).overflow_y_scroll().px(14).pb(10).text_size(12).child(content?.()))
+        .child(Scrollbar.vertical(`pr-section-${id}-body`).absolute().inset_0())));
+  }
+
+  checks(pr, t) {
+    const list = pr.statusCheckRollup ? checkList(pr.statusCheckRollup) : null;
+    const color = { failed: t.ansi1, running: t.working, passed: t.ansi2, skipped: t.dim };
+    const summary = h_flex().gap(8).text_size(11)
+      .when(!list?.length, el => el.child(div().text_color(t.dim).child(list ? "none" : "no access")))
+      .children(Object.keys(color).map(state => [state, list?.filter(c => c.state === state).length]).filter(([, n]) => n)
+        .map(([state, n]) => div().text_color(color[state]).child(`${n} ${state}`)));
+    return this.section("checks", "Checks", summary, t, list?.length ? () => v_flex().w_full().children(list.map((c, i) => {
+      const link = webLink(c.url);
+      return h_flex().id(`pr-check-${i}`).h(24).flex_none().gap(8).items_center().rounded(5)
+        .when(link, el => el.role("link").accessibility_label(`${c.name}, ${c.state}`).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(c.url)))
+        .child(div().flex_1().min_w(0).truncate().child(c.name)).child(div().flex_none().text_size(11).text_color(color[c.state]).child(c.state));
+    })) : null);
+  }
+
+  description(pr, t) {
+    const body = (pr.body ?? "").replace(/\r\n/g, "\n").trim();
+    return this.section("body", "Description", div().text_size(11).text_color(t.dim).child(body ? "" : "none"), t,
+      body ? () => TextView.markdown(`pr-body-${pr.id}`, body).selectable(true).on_link_click((url, cx) => { if (webLink(url)) cx.open_url(url); }) : null);
+  }
+
   // On its own line under the buttons, so a double-click can't confirm.
   question(pr, t) {
     const { what, methods } = this.asking;
@@ -374,6 +414,7 @@ export default class PrView extends View {
           .child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${this.add}`)).child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${this.del}`))))
       .when(Boolean(pr), el => el.child(this.statusRow(pr, t)))
       .when(Boolean(pr && this.asking), el => el.child(this.question(pr, t)))
+      .when(Boolean(pr), el => el.child(this.description(pr, t)).child(this.checks(pr, t)))
       .when(Boolean(this.gone), el => el.child(h_flex().flex_none().px(14).py(7).border_b(1).border_color(t.border)
         .child(this.button("reopen", this.acting ? `${this.acting}…` : "Reopen", t, cx => this.act(this.gone, "Reopening", ["reopen"], cx)))))
       .when(Boolean(this.warning), el => el.child(div().flex_none().px(14).py(4).text_size(11).text_color(t.blocked).child(this.warning)))
